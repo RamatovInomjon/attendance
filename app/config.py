@@ -431,8 +431,27 @@ class Settings(BaseSettings):
     # together - inspected by eye - and they score 0.42-0.54, so they are
     # present at every threshold and are a track-purity problem, not this one.
     #
+    # RE-DERIVED FOR IR-200, 2026-12-04: 0.30 -> 0.27. bench/tracklet_far_eval.py
+    # re-run with IR-200 features (a FRESH cache - the bench's cache is keyed
+    # by day only and held AdaFace features), against the live 280-row IR-200
+    # gallery, 902 labelled CCTV passes / 49 people, 2026-09-02..07,
+    # leave-one-person-out:
+    #
+    #     thr    impostors named   FPIR     genuine correct   wrong
+    #     0.24        17           1.88%        769            11
+    #     0.27        11           1.22%        746            10   <- deployed
+    #     0.30        11           1.22%        710            10   <- previous
+    #     0.33        10           1.11%        663            10
+    #
+    # 0.30 -> 0.27 adds 36 genuine recoveries for ZERO extra false accepts;
+    # below 0.27 false accepts climb again. The ~10 that remain score 0.39-0.64
+    # and survive every threshold - the two-people-in-one-track class above,
+    # which the vote-consensus guard in worker._second_chance now refuses.
+    # Lobby-export check (Nov 2026): 147 of 292 evening departures we missed
+    # were seen as an "unknown" whose nearest person was the right one.
+    #
     # Empty/0.0 disables the second chance entirely.
-    tracklet_face_threshold: float = 0.30
+    tracklet_face_threshold: float = 0.27
     # The runner-up PERSON must be beaten by this much, exactly as in the live
     # matcher and for the same reason - a top score alone does not distinguish
     # "this person" from "somebody who resembles two people equally".
@@ -951,7 +970,12 @@ class Settings(BaseSettings):
     # person's head overlaps its previous frame at IoU 0.7-0.97; every flip
     # examined sat below 0.3. Below this the track's identity evidence and
     # trajectory restart, because they now describe somebody else. 0 disables.
-    track_head_jump_iou: float = 0.3
+    # DEFAULT OFF since 2026-12-04: at 0.3 it fired on ordinary walking (small
+    # heads do not overlap themselves at 0.7 between processed frames), halved
+    # face frames per pass and left 76% of directions UNKNOWN - measured on
+    # gpu6_prod_20260922 with bench/replay_models.py. gpu6 has run 0 from .env
+    # since then; this makes a fresh deploy match it.
+    track_head_jump_iou: float = 0.0
     track_max_age_s: float = 3.0
 
     # ---- stream ---------------------------------------------------------

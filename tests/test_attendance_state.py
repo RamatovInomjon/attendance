@@ -96,6 +96,9 @@ def test_no_checkin_clears_when_the_check_in_finally_arrives():
         assert row.check_in_time is not None
         assert row.status == "PRESENT", (
             "a row with a check-in time may not stay flagged NO_CHECKIN")
+        assert row.check_out_time is None, (
+            "the 06:44 exit came before the 10:59 arrival; keeping it as the "
+            "check-out writes a day whose out time precedes its in time")
 
 
 def test_no_checkin_stands_while_there_is_still_no_check_in():
@@ -234,6 +237,24 @@ def test_a_return_is_not_debounced_by_the_departure_before_it():
             f"a genuine entrance 26s after a departure must not be debounced; "
             f"got {d.transition}")
         assert _daily(s, emp, _at(11, 41, 9)).check_in_time is not None
+
+
+def test_a_return_is_not_debounced_when_the_other_camera_saw_the_departure():
+    """In at the entrance camera, out at the exit camera, back in at the
+    entrance camera inside the cooldown. The same-camera row the debounce finds
+    is the first ENTER, but the person demonstrably left in between."""
+    svc = AttendanceService(cooldown_s=90)
+    with session_scope() as s:
+        emp = _emp(s, "Cross Camera Return")
+        svc.record(s, employee_id=emp, camera_id=CAM_IN, role=CameraRole.IN,
+                   ts=_at(11, 31, 40), score=0.5, direction=ENTER)
+        d = svc.record(s, employee_id=emp, camera_id=CAM_OUT, role=CameraRole.OUT,
+                       ts=_at(11, 32, 12), score=0.5, direction=EXIT)
+        assert d.transition == "CHECK_OUT"
+        d = svc.record(s, employee_id=emp, camera_id=CAM_IN, role=CameraRole.IN,
+                       ts=_at(11, 32, 30), score=0.5, direction=ENTER)
+        assert d.transition == "CHECK_IN", d.transition
+        assert _daily(s, emp, _at(11, 32, 30)).presence == PresenceStatus.INSIDE
 
 
 def test_the_same_direction_repeated_is_still_debounced():

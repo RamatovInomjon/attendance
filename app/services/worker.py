@@ -208,18 +208,15 @@ class CameraWorker:
         gate-relaxed version of the same idea - see app/config.py for why the
         two numbers differ and what it would take to close the gap.
 
-        WHY THE THRESHOLD EQUALS THE LIVE ONE RATHER THAN EXCEEDING IT. This is
-        a second chance, not a lowered bar: `tracklet_face_threshold` is the
-        live per-frame threshold exactly, so this can never accept a similarity
-        the live matcher would reject. Everything it adds is the aggregation
-        over the whole pass and the runner-up margin.
+        THE THRESHOLD is its own measured operating point, not the live
+        per-frame one: `tracklet_face_threshold` is set from a leave-one-
+        person-out false-accept sweep for the deployed recognizer (0.27 for
+        IR-200 since 2026-12-04). See app/config.py for the table and history.
 
-        It used to be 0.30, on the reasoning that a whole-pass template is a
-        stronger query and could clear a higher bar. Production said otherwise:
-        most of the enrolment gallery is WEBCAM photography, a CCTV query
-        scores ~0.2 lower against those rows than against a CCTV one, and 0.30
-        sat on the median of exactly the population this rule exists to
-        recover. See app/config.py for the distributions.
+        A pass the vote REFUSED on consensus is never re-asked: its frames
+        named different people, and a mean template of two faces can clear
+        the bar for the majority. Only "too little evidence" is a second
+        chance.
 
         Returns (employee_id, score, margin), or None to leave the pass unknown.
         """
@@ -231,10 +228,22 @@ class CameraWorker:
             # already judged it and said no. Re-asking the same question at a
             # different threshold is not new evidence.
             return None
+        # getattr: a compiled pipeline older than these fields degrades to the
+        # previous behaviour instead of failing every unknown pass.
+        lead = getattr(ct, "vote_leader", None)
+        lead_n = int(getattr(ct, "vote_leader_n", 0) or 0)
+        if lead_n >= settings.vote_min_recognitions:
+            # The vote HAD the evidence and refused on consensus: the frames
+            # named different people, which is a two-people-in-one-track pass -
+            # the only error class this rule was ever seen to make. A mean
+            # template of two faces can still clear the bar for the majority.
+            return None
         m = self.pipeline.gallery.match(ct.face_template, thr,
                                         settings.tracklet_face_margin)
         if m.employee_id is None:
             return None
+        if lead is not None and lead_n >= 2 and int(m.employee_id) != int(lead):
+            return None                       # the template contradicts its own frames
         return int(m.employee_id), float(m.score), float(m.margin)
 
     def _persist_completed(self, res: FrameResult):

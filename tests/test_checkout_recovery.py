@@ -105,6 +105,26 @@ class TestItOffersTheRightPass:
         with session_scope() as s:
             assert rec.suggest(s, person, DAY) == []
 
+    def test_a_lunch_exit_does_not_close_the_day(self, person):
+        """In 09:00, out 13:00, back 14:00, final departure never seen. The
+        row HAS a check-out time - the lunch one - but the day is still open,
+        and only exits after the 14:00 return are the missing departure."""
+        me = _v(1)
+        ci = _utc(DAY, 9)
+        with session_scope() as s:
+            s.add(DailyAttendance(employee_id=person, business_date=DAY,
+                                  check_in_time=ci, check_out_time=_utc(DAY, 13),
+                                  entered_at=_utc(DAY, 14), worked_seconds=4 * 3600,
+                                  status="NO_CHECKOUT", presence=PresenceStatus.INSIDE))
+            _pass(s, track=1, ts=ci, employee_id=person, face=me, body=me,
+                  direction="ENTER")                      # the anchor
+            _pass(s, track=2, ts=_utc(DAY, 13), face=me, body=me)   # lunch, recorded
+            _pass(s, track=3, ts=_utc(DAY, 18), face=_mix(_v(2), me, 0.95),
+                  body=_mix(_v(2), me, 0.9))              # the real departure
+        with session_scope() as s:
+            cands = rec.suggest(s, person, DAY)
+            assert [c.ts for c in cands] == [_utc(DAY, 18)]
+
     def test_a_pass_before_the_check_in_is_not_a_departure(self, person):
         me = _v(1)
         ci = _utc(DAY, 12)

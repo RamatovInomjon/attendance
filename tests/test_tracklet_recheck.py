@@ -205,3 +205,37 @@ def test_a_recovered_pass_loses_to_a_live_one_in_the_arbiter():
                        monotonic=0.0, track=track, snapshot=None,
                        source="tracklet")
     assert live.strength > late.strength
+
+
+# --- a refusal on consensus is not a shortage of evidence -------------------
+
+def test_a_pass_that_disagreed_with_itself_is_not_overruled():
+    """Six frames named A and four named B: the vote had the evidence and
+    refused because the pass held two people. A mean template of the two can
+    still clear the bar for A, and that is the only error class this rule was
+    ever seen to make (two-person crops, config.py)."""
+    rng = np.random.default_rng(7)
+    M = _unit_rows(rng, 3)
+    g = Gallery(M, np.array([1, 2, 3]), {1: "A", 2: "B", 3: "C"})
+    t = _Track(M[0].copy())
+    t.vote_leader, t.vote_leader_n = 1, 6
+    assert _worker(g)._second_chance(t) is None
+
+
+def test_a_short_pass_whose_frames_agree_is_still_recovered():
+    rng = np.random.default_rng(8)
+    M = _unit_rows(rng, 3)
+    g = Gallery(M, np.array([1, 2, 3]), {1: "A", 2: "B", 3: "C"})
+    t = _Track(M[0].copy())
+    t.vote_leader, t.vote_leader_n = 1, 2
+    hit = _worker(g)._second_chance(t)
+    assert hit is not None and hit[0] == 1
+
+
+def test_a_template_that_contradicts_its_own_frames_names_nobody():
+    rng = np.random.default_rng(9)
+    M = _unit_rows(rng, 3)
+    g = Gallery(M, np.array([1, 2, 3]), {1: "A", 2: "B", 3: "C"})
+    t = _Track(M[1].copy())                     # the template says B...
+    t.vote_leader, t.vote_leader_n = 1, 3       # ...three frames said A
+    assert _worker(g)._second_chance(t) is None

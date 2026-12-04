@@ -367,6 +367,27 @@ def timesheet_export(start_date: str | None = None, end_date: str | None = None,
                  f"attachment; filename=tabel_{start}_{end}.csv"})
 
 
+@app.get(f"{PREFIX}/api/attendance/timesheet/xlsx")
+def timesheet_xlsx(start_date: str | None = None, end_date: str | None = None,
+                   query: str | None = None, department: str | None = None):
+    """The monthly grid - every employee x every day - as an Excel workbook.
+
+    Open to every signed-in role, like the CSV above: /api/attendance is not
+    on the admin-only list in app/api/auth.py. See app/services/davomat_xlsx.py.
+    """
+    from app.api.pages import _timesheet_range
+    from app.services import davomat_xlsx
+
+    start, end, _ = _timesheet_range(start_date, end_date)
+    with session_scope() as s:
+        data = davomat_xlsx.build(s, start, end, query=query, department=department)
+    return StreamingResponse(
+        iter([data]),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition":
+                 f"attachment; filename=davomat_hisoboti_{start}_{end}.xlsx"})
+
+
 @app.get(f"{PREFIX}/api/debug/captures")
 def debug_captures():
     """What the debug folder holds, per person."""

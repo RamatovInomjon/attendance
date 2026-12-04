@@ -37,6 +37,9 @@ numpy==1.26.4
 opencv-python==4.11.0.86
 pillow==11.1.0
 
+# --- reports ---------------------------------------------------------------
+openpyxl==3.1.5                # Davomat hisoboti (Excel); pulls et-xmlfile, pure Python
+
 # Face detection for ENROLMENT only (YOLOv8n-face .pt). The live pipeline uses
 # the ONNX head detector and never calls this, but enrol.py does - and it pulls
 # torch, which is most of the install size.

@@ -119,6 +119,22 @@ class TestHoursAreNotFakedByAnUnclosedDay:
             assert t.worked_hours == 8.0
             assert t.avg_hours == 8.0
 
+    def test_partial_hours_of_an_unclosed_day_stay_out_of_the_average(self, person):
+        """An in-out-in day that never closed carries its lunch interval in
+        worked_seconds. Those hours are proven and stay in the TOTAL, but the
+        average divides by complete days, so its numerator must too."""
+        with session_scope() as s:
+            _daily(s, person, DAY, check_in_time=_utc(DAY, 9),
+                   check_out_time=_utc(DAY, 17), worked_seconds=8 * 3600,
+                   status="PRESENT", presence=PresenceStatus.OUTSIDE)
+            _daily(s, person, OTHER, check_in_time=_utc(OTHER, 9),
+                   check_out_time=_utc(OTHER, 13), worked_seconds=4 * 3600,
+                   status="NO_CHECKOUT", presence=PresenceStatus.INSIDE)
+        with session_scope() as s:
+            (t,) = timesheet.totals(s, DAY, OTHER)
+            assert t.worked_hours == 12.0
+            assert t.avg_hours == 8.0
+
 
 class TestAnOpenDayIsReportedSeparately:
     def test_open_interval_is_not_added_to_worked_hours(self, person):

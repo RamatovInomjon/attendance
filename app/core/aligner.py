@@ -181,7 +181,17 @@ class FaceAligner:
         assert len(natives) == len(boxes), "align() must answer one face per box"
 
         batch = np.stack(small).astype(np.float32)
+        # Pad to a multiple of 8 so the GPU sees one shape whatever the box
+        # count: each new batch size re-planned the convs (40-190 ms per change
+        # measured, against 3 ms for a whole batch of 8). Padded rows go before
+        # anything reads them, so align() still answers one face per box.
+        n = len(small)
+        padded = -(-n // 8) * 8
+        if padded > n:
+            batch = np.concatenate(
+                [batch, np.zeros((padded - n,) + batch.shape[1:], np.float32)])
         ldmk, _bbox, score, resized = self.session.run(None, {"image": batch})
+        ldmk, score, resized = ldmk[:n], score[:n], resized[:n]
 
         if self.mode == ALIGN_MODE_REFERENCE:
             thetas = np.stack([

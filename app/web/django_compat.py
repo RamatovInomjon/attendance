@@ -49,6 +49,7 @@ URL_MAP = {
     "attendance:timesheet": "/attendance/timesheet",
     "attendance:timesheet_person": "/attendance/timesheet/{pk}",
     "attendance:timesheet_export": "/api/attendance/timesheet/export",
+    "attendance:timesheet_xlsx": "/api/attendance/timesheet/xlsx",
     "attendance:export": "/api/attendance/export",
     "auth:login": "/login", "auth:logout": "/logout", "auth:register": "/register",
 }

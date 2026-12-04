@@ -118,8 +118,15 @@ class PersonReID:
         batch = self.preprocess(crops_bgr).astype(self.dtype)
         outs = []
         for i in range(0, len(batch), self.batch_size):
-            outs.append(self.session.run(
-                None, {self.input_name: batch[i:i + self.batch_size]})[0])
+            # One shape for every run, as in FaceRecognizer.embed: a pass of 10
+            # crops ran as 8 then 2, and each shape change re-planned the
+            # convs (~140-500 ms). Rows are independent; padding is trimmed.
+            chunk = batch[i:i + self.batch_size]
+            n = len(chunk)
+            if n < self.batch_size:
+                chunk = np.concatenate(
+                    [chunk, np.zeros((self.batch_size - n,) + chunk.shape[1:], chunk.dtype)])
+            outs.append(self.session.run(None, {self.input_name: chunk})[0][:n])
         emb = np.concatenate(outs, axis=0).astype(np.float32)
         if normalize:                      # the graph already does; cheap insurance
             emb /= np.linalg.norm(emb, axis=1, keepdims=True) + 1e-12

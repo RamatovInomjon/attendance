@@ -200,6 +200,7 @@ def replay(data: dict, window_s: float | None = None, live_hold: bool = True) ->
     daily: dict[tuple, SimpleNamespace] = {}
     out: list[dict] = []
     last_by_cam: dict[tuple, tuple[datetime, str]] = {}
+    last_move: dict[tuple, datetime] = {}      # (employee, CHECK_IN|CHECK_OUT) -> ts, as _debounced queries
 
     def row_for(emp, bdate):
         key = (emp, bdate)
@@ -219,8 +220,12 @@ def replay(data: dict, window_s: float | None = None, live_hold: bool = True) ->
         # the same-camera, same-direction cooldown, as AttendanceService._debounced
         key = (p.employee_id, p.camera_id)
         last = last_by_cam.get(key)
+        opposite = {"ENTER": "CHECK_OUT", "EXIT": "CHECK_IN"}.get(direction)
+        moved = last_move.get((p.employee_id, opposite))   # latest ts of the opposite move
+        reversed_since = (last is not None and moved is not None
+                          and last[0] < moved <= p.ts)
         if last is not None and (p.ts - last[0]) < svc.cooldown and \
-                not (direction and last[1] and direction != last[1]):
+                not (direction and last[1] and direction != last[1]) and not reversed_since:
             rec = dict(e, transition="DEBOUNCED", group_direction=direction, group_reason=reason)
             out.append(rec)
             return
@@ -235,6 +240,8 @@ def replay(data: dict, window_s: float | None = None, live_hold: bool = True) ->
         if eff is None and not configured:
             eff = role
         tr = svc._apply(row, eff, p.ts, e.get("snapshot"))
+        if tr in ("CHECK_IN", "CHECK_OUT"):
+            last_move[(p.employee_id, tr)] = p.ts
         out.append(dict(e, transition=tr, group_direction=direction, group_reason=reason))
 
     t0 = events[0]["ts"]

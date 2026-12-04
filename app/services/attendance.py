@@ -107,6 +107,20 @@ class AttendanceService:
             return False
         if direction and last_dir and direction != last_dir:
             return False          # a different direction is a real transition
+        # Both cameras watch one corridor, so the opposite move in between is
+        # often booked by the OTHER camera: in at cam1, out at cam2, in at cam1
+        # again 50 s later is a return, not a re-sighting. 47 such returns in
+        # 55 days were swallowed, leaving the person recorded outside.
+        opposite = {"ENTER": "CHECK_OUT", "EXIT": "CHECK_IN"}.get(direction)
+        if opposite and s.execute(
+            select(RecognitionEvent.id).where(
+                RecognitionEvent.employee_id == employee_id,
+                RecognitionEvent.ts > last_ts, RecognitionEvent.ts <= ts,
+                RecognitionEvent.transition == opposite,
+                RecognitionEvent.voided_at.is_(None),
+            ).limit(1)
+        ).first():
+            return False
         return True
 
     @staticmethod
@@ -220,6 +234,14 @@ class AttendanceService:
         if eff in (CameraRole.IN, CameraRole.BOTH) and daily.presence == PresenceStatus.OUTSIDE:
             daily.presence = PresenceStatus.INSIDE
             daily.entered_at = ts
+            # The day's first arrival after a NO_CHECKIN exit: that exit came
+            # BEFORE it, so it cannot be this day's check-out. Left in place it
+            # produced 33 rows whose out time precedes their in time. The exit
+            # itself stays in recognition_event as evidence.
+            if daily.check_in_time is None and daily.check_out_time is not None \
+                    and daily.check_out_time < ts:
+                daily.check_out_time = None
+                daily.check_out_snapshot = None
             if daily.check_in_time is None or ts < daily.check_in_time:
                 daily.check_in_time = ts
                 if snapshot:

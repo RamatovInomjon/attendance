@@ -154,6 +154,11 @@ class PersonTotals:
     n_in: int
     n_out: int
     incomplete_days: int
+    # Hours from the COMPLETE days only - the numerator `avg_hours` needs. An
+    # in-out-in day that never closed carries the closed lunch interval in
+    # `worked_seconds`, so dividing the full total by the complete days
+    # inflated the average by ~35% on the local snapshot (4.81 vs 3.56 h).
+    costed_seconds: int = 0
 
     @property
     def worked_hours(self) -> float:
@@ -173,7 +178,7 @@ class PersonTotals:
         costed = self.days_attended - self.incomplete_days
         if costed <= 0:
             return 0.0
-        return round(self.worked_seconds / 3600.0 / costed, 2)
+        return round(self.costed_seconds / 3600.0 / costed, 2)
 
 
 def _open_seconds(row, now: datetime, today: date) -> int:
@@ -274,6 +279,8 @@ def totals(s, start: date, end: date, *, query: str | None = None,
         t.worked_seconds += int(d.worked_seconds or 0)
         t.open_seconds += opened
         t.incomplete_days += 1 if incomplete else 0
+        if not incomplete:
+            t.costed_seconds += int(d.worked_seconds or 0)
         n_in, n_out = counts.get((emp.id, d.business_date), (0, 0))
         t.n_in += n_in
         t.n_out += n_out

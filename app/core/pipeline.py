@@ -196,6 +196,11 @@ class CompletedTrack:
     # of whether this template is worth trusting at all: below ~20 px a face
     # embedding links the wrong people rather than linking weakly.
     best_ipd: float = 0.0
+    # The vote's leader and how many frames named it, so the second chance in
+    # app/services/worker.py can tell "too little evidence" (which it exists
+    # for) from "the pass disagreed with itself" (which it must not overrule).
+    vote_leader: int | None = None
+    vote_leader_n: int = 0
 
 
 @dataclass
@@ -438,8 +443,12 @@ class CameraPipeline:
             mode=settings.align_mode,
         )
         self._log_recognizer = True
+        # Batch 4, not embed_batch (8): embed() pads every chunk to its batch
+        # so the GPU sees one shape, and a corridor frame holds 1-2 faces -
+        # padding those to 8 would double the per-frame cost for nothing.
         self.recognizer = recognizer or FaceRecognizer(
-            settings.model_path(settings.recognizer_model), batch_size=settings.embed_batch
+            settings.model_path(settings.recognizer_model),
+            batch_size=min(4, settings.embed_batch),
         )
         self.tracker = FaceTracker(
             # ByteTrack measures its lost-track buffer in FRAMES
@@ -527,6 +536,8 @@ class CameraPipeline:
             direction, direction_reason = t.trajectory.direction(self.direction_cfg)
 
             final_id = t.vote.finalize()
+            leader, leader_n = (t.vote.tally.most_common(1)[0] if t.vote.tally
+                                else (None, 0))
             t.employee_id = final_id
             t.name = self.gallery.name(final_id) if final_id is not None else ""
             if t.employee_id is not None and settings.debug_trace_tracks:
@@ -558,6 +569,7 @@ class CameraPipeline:
                 direction=direction.value, direction_reason=direction_reason,
                 face_px=t.best_face_px, duration_s=max(0.0, t.last_seen - t.first_seen),
                 first_seen=t.first_seen,
+                vote_leader=leader, vote_leader_n=int(leader_n),
                 traj_points=len(t.trajectory), travel=t.trajectory.travel(),
                 # Display artifacts all from the quality-best frame.
                 native=t.disp_native, context=t.disp_context, quality=t.disp_quality_obj,
@@ -971,9 +983,21 @@ class CameraPipeline:
                         st.disp_native = frame.image[max(0, dy1):dy2, max(0, dx1):dx2].copy()
                         fh, fw = frame.image.shape[:2]
                         cw = 1400
-                        st.disp_context = (cv2.resize(frame.image, (cw, int(fh * cw / fw)),
-                                                      interpolation=cv2.INTER_AREA)
-                                           if fw > cw else frame.image.copy())
+                        if fw > cw:
+                            # Display/debug image only. A direct 2.74x INTER_AREA
+                            # takes OpenCV's slow general path (8-37 ms on a 4K
+                            # frame, on the capture thread); an exact-half
+                            # INTER_AREA then INTER_LINEAR is ~2 ms, same shape.
+                            src = frame.image
+                            if fw >= 2 * cw:
+                                src = cv2.resize(src, (fw // 2, fh // 2),
+                                                 interpolation=cv2.INTER_AREA)
+                            st.disp_context = cv2.resize(src, (cw, int(fh * cw / fw)),
+                                                         interpolation=cv2.INTER_AREA
+                                                         if src is frame.image else
+                                                         cv2.INTER_LINEAR)
+                        else:
+                            st.disp_context = frame.image.copy()
                         # ...and the body from that same frame, so an
                         # unrecognised pass still has a person to show.
                         if st.person_box is not None:

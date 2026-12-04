@@ -119,5 +119,7 @@ def test_aggregate_counts_do_not_regress(replayed):
     assert rep["fused_contradictions"] <= rec["fused_contradictions"]
     assert rep["t:NO_DIRECTION"] <= rec["t:NO_DIRECTION"]
     assert rep["d:NO_CHECKOUT"] <= rec["d:NO_CHECKOUT"]
-    assert rep["out_before_in"] <= 1        # employee 23: the second entry was debounced and never recorded
+    # Was <= 1 (employee 23: an exit before the day's first entry stayed the
+    # check-out). The first arrival now clears a pre-arrival exit, so none.
+    assert rep.get("out_before_in", 0) == 0
     assert rep["days_under_10min"] <= rec["days_under_10min"] + 1

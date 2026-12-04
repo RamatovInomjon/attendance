@@ -170,15 +170,23 @@ def suggest(s, employee_id: int, bdate: date, *, limit: int = 3
             ) -> list[Candidate]:
     """Ranked candidate departures for a day that never recorded one.
 
-    Returns [] - not an error - when the day already has a check-out, when no
-    anchor pass exists, or when nothing is comparable. The caller shows nothing
-    in that case, which is the honest answer.
+    Returns [] - not an error - when the day is closed, when no anchor pass
+    exists, or when nothing is comparable. The caller shows nothing in that
+    case, which is the honest answer.
+
+    "Closed" is presence, not `check_out_time`. Last OUT wins, so a day with a
+    lunch exit, a return and no final departure HAS a check-out time - the
+    lunch one - and gating on it refused 343 of the 525 unclosed days in the
+    2026-10-27 backup. Only exits after the last unclosed entry are offered;
+    the recorded lunch exit is not the missing departure.
     """
     daily = s.execute(select(DailyAttendance).where(
         DailyAttendance.employee_id == employee_id,
         DailyAttendance.business_date == bdate)).scalar_one_or_none()
-    if daily is None or daily.check_in_time is None or daily.check_out_time is not None:
+    if daily is None or daily.check_in_time is None or not (
+            daily.presence == PresenceStatus.INSIDE or daily.status == "NO_CHECKOUT"):
         return []
+    after = daily.entered_at or daily.check_in_time
 
     anchor = _anchor(s, employee_id, bdate, daily.check_in_time)
     if anchor is None:
@@ -193,7 +201,7 @@ def suggest(s, employee_id: int, bdate: date, *, limit: int = 3
     for r in rows:
         if r.id == anchor.id or r.last_seen is None:
             continue
-        if r.last_seen <= daily.check_in_time:
+        if r.last_seen <= after:
             continue
         f = _comparable(r, anchor, "face")
         b = _comparable(r, anchor, "body")

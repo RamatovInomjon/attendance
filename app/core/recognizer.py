@@ -83,10 +83,15 @@ class FaceRecognizer:
         for i in range(0, len(aligned), self.batch_size):
             chunk = aligned[i : i + self.batch_size]
             n = len(chunk)
-            if self.fixed_batch and n < self.fixed_batch:
-                # The last chunk of a fixed-batch model is padded to the
-                # batch and trimmed after; a short chunk is a shape error.
-                pad = np.zeros((self.fixed_batch - n,) + chunk.shape[1:], chunk.dtype)
+            if n < self.batch_size:
+                # EVERY chunk runs at one shape. The CUDA EP keeps cuDNN conv
+                # plans for the last input shape only, so a face count that
+                # changes from frame to frame (1, 2, 1, 3...) re-planned every
+                # conv: 300-700 ms per change on an RTX 3070, while the camera
+                # worker processed nothing. Padded rows are trimmed below and
+                # the real rows agree within 1e-4. (A fixed-batch export needs
+                # this anyway: a short chunk is a shape error there.)
+                pad = np.zeros((self.batch_size - n,) + chunk.shape[1:], chunk.dtype)
                 chunk = np.concatenate([chunk, pad], axis=0)
             outs.append(self.session.run(None, {self.input_name: chunk})[0][:n])
         emb = np.concatenate(outs, axis=0).astype(np.float32)
